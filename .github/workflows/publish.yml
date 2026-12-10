@@ -1,0 +1,37 @@
+name: Veröffentlichen
+
+# Der Build von Tether legt die fertigen Dateien auf den Zweig "upload" (Deploy-Key mit Schreibrecht
+# nur auf dieses Repo). Hier wird daraus ein Release; danach wird der Zweig gelöscht, damit die
+# Programmdateien nicht in der Git-Geschichte liegen bleiben.
+
+on:
+  push:
+    branches: [upload]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: upload
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(tr -d '[:space:]' < tag.txt)
+          case "$tag" in v[0-9]*) ;; *) echo "ungültiger Tag: $tag"; exit 1 ;; esac
+          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          # Kein --prerelease: /releases/latest muss auf diese Version zeigen (Update-Abfrage)
+          gh release create "$tag" Tether-* latest.json latest.json.sig --repo "$GITHUB_REPOSITORY" \
+            --target main --title "Tether $tag" --notes-file notes.txt --latest
+      - name: Zweig upload löschen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/upload"
